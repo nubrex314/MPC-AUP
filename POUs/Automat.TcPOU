@@ -1,0 +1,107 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="Automat" Id="{a0cd59cf-bd7b-4551-a990-ef487883d9ac}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK Automat
+VAR_INPUT
+	EnablIn:BOOL;
+END_VAR
+VAR_OUTPUT
+	EnableOut:BOOL;
+END_VAR
+VAR_IN_OUT
+END_VAR
+VAR
+	State: INT;
+	aktualnidavka: INT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF Global.Tank1.AUTO THEN
+		Global.Tank1.Filling.Cmd.AutCtrl := 1;
+		Global.Tank1.Filling.Cmd.StopAut:=TRUE;
+		Global.Tank1.Filling.Cmd.ResetDone:=TRUE;
+		Global.Tank1.Draining.Cmd.AutCtrl :=1;
+		Global.Tank1.Draining.Cmd.StopAut:=TRUE;
+		Global.Tank1.Draining.Cmd.ResetDone:=TRUE;
+		Global.Tank1.Heating.Cmd.AutCtrl:=1;
+		Global.Tank1.Heating.Cmd.StopAut:=TRUE;
+		Global.Tank1.Heating.Cmd.ResetDone:=TRUE;
+		Global.Tank1.Mixing.Cmd.AutCtrl:=1;
+		Global.Tank1.Mixing.Cmd.StopAut:=TRUE;
+		Global.Tank1.Mixing.Cmd.ResetDone:=TRUE;
+		Global.Tank1.AUTO:=FALSE;
+		aktualnidavka:=1;
+		State :=1;
+END_IF
+
+
+CASE State OF
+	1: 	Global.Tank1.Filling.Cmd.StartAut:=TRUE;
+		Global.Tank1.Mixing.Cmd.ResetDone:=TRUE;
+		Global.Tank1.Heating.Cmd.ResetDone:=TRUE;
+		IF Global.Tank1.Filling.State.Done = TRUE THEN
+		State := 2;	
+		END_IF
+	2: Global.Tank1.Mixing.Cmd.StartAut:=TRUE;
+		Global.Tank1.Heating.Cmd.StartAut:=TRUE;
+		Global.Tank1.Draining.Cmd.ResetDone:=TRUE;
+		IF Global.Tank1.Heating.State.Done = TRUE THEN
+			State := 3;
+
+		END_IF
+	3:Global.Tank1.Draining.Cmd.StartAut:=TRUE;
+		Global.Tank1.Filling.Cmd.ResetDone:=TRUE;
+		IF Global.Tank1.Draining.State.Done = TRUE THEN
+		aktualnidavka:=aktualnidavka+1;		
+		State := 4;			
+		END_IF
+	4:IF global.pocetdavek>=aktualnidavka THEN
+		State := 1;
+		ELSE
+		State := 0;
+		END_IF
+END_CASE
+]]></ST>
+    </Implementation>
+    <LineIds Name="Automat">
+      <LineId Id="568" Count="0" />
+      <LineId Id="570" Count="0" />
+      <LineId Id="670" Count="0" />
+      <LineId Id="604" Count="0" />
+      <LineId Id="571" Count="0" />
+      <LineId Id="671" Count="0" />
+      <LineId Id="605" Count="0" />
+      <LineId Id="572" Count="0" />
+      <LineId Id="672" Count="0" />
+      <LineId Id="606" Count="0" />
+      <LineId Id="573" Count="0" />
+      <LineId Id="673" Count="0" />
+      <LineId Id="607" Count="0" />
+      <LineId Id="574" Count="0" />
+      <LineId Id="627" Count="0" />
+      <LineId Id="608" Count="0" />
+      <LineId Id="575" Count="0" />
+      <LineId Id="621" Count="0" />
+      <LineId Id="576" Count="2" />
+      <LineId Id="669" Count="0" />
+      <LineId Id="675" Count="0" />
+      <LineId Id="579" Count="0" />
+      <LineId Id="667" Count="0" />
+      <LineId Id="581" Count="2" />
+      <LineId Id="656" Count="0" />
+      <LineId Id="584" Count="1" />
+      <LineId Id="665" Count="0" />
+      <LineId Id="586" Count="1" />
+      <LineId Id="674" Count="0" />
+      <LineId Id="588" Count="1" />
+      <LineId Id="655" Count="0" />
+      <LineId Id="590" Count="0" />
+      <LineId Id="628" Count="0" />
+      <LineId Id="633" Count="0" />
+      <LineId Id="631" Count="1" />
+      <LineId Id="630" Count="0" />
+      <LineId Id="591" Count="0" />
+      <LineId Id="260" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,205 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="Filling" Id="{9d4dcb01-ad56-4326-9456-8cd473ff054e}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK Filling
+VAR_INPUT
+	diEnabled : BOOL;
+END_VAR
+VAR_OUTPUT
+	doEnabled : BOOL;
+END_VAR
+VAR_IN_OUT
+	FillingPhase : TPhaseFilling;
+	FillingValve : TValve;
+END_VAR
+VAR
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[{region "REGION Aut/Man"}
+    // switching state of engine - automatic or manual control (default state is manual)	
+	IF FillingPhase.Cmd.ManCtrl THEN
+			FillingPhase.State.ManCtrl:=TRUE;
+			FillingPhase.State.AutCtrl:=FALSE;
+			FillingValve.Cmd.ManCtrl:=TRUE;
+	ELSIF FillingPhase.Cmd.AutCtrl THEN	
+		 	FillingPhase.State.ManCtrl:=FALSE;
+			FillingPhase.State.AutCtrl:=TRUE;
+			FillingValve.Cmd.AutCtrl:=TRUE;
+	ELSIF NOT FillingPhase.State.ManCtrl AND NOT FillingPhase.State.AutCtrl THEN
+			FillingPhase.State.ManCtrl:=TRUE;
+			FillingPhase.State.AutCtrl:=FALSE;
+			FillingPhase.State.Idle:=TRUE;
+			FillingPhase.State.Paused:=FALSE;	 
+			FillingPhase.State.Running:=FALSE;
+			FillingPhase.State.Done:=FALSE;	
+			FillingValve.Cmd.ManCtrl:=TRUE;
+	END_IF
+FillingPhase.Cmd.ManCtrl:=FALSE;
+FillingPhase.Cmd.AutCtrl:=FALSE;
+{endregion}
+
+{region "ManCtrl"}
+    // processing manual actions - if command is processed, it is sets to FALSE even if can't be processed
+    // Phase commands are start, stop, pause and resume 
+    // Start - open filling valve 
+    // Stop - close filling valve
+    // Pause - close filling valve
+    // Resume - open filling valve
+    // real states of phase are writed into states in phase structure
+IF FillingPhase.State.ManCtrl THEN
+		 IF FillingPhase.Cmd.StopMan THEN
+			FillingPhase.State.Idle:=TRUE;
+			FillingPhase.State.Paused:=FALSE;	 
+			FillingPhase.State.Running:=FALSE;
+		ELSIF FillingPhase.Cmd.PauseMan AND FillingPhase.State.Running THEN
+			FillingPhase.State.Idle:=FALSE;
+			FillingPhase.State.Paused:=TRUE;	 
+			FillingPhase.State.Running:=FALSE;
+		ELSIF FillingPhase.Cmd.StartMan AND NOT FillingPhase.Cmd.PauseMan THEN
+			FillingPhase.State.Idle:=FALSE;
+			FillingPhase.State.Paused:=FALSE;	 
+			FillingPhase.State.Running:=TRUE;  
+		ELSIF FillingPhase.Cmd.ResumeMan AND FillingPhase.State.Paused THEN
+			FillingPhase.State.Idle:=FALSE;
+			FillingPhase.State.Paused:=FALSE;	 
+			FillingPhase.State.Running:=TRUE;					   		  
+		END_IF
+		FillingPhase.Cmd.StartMan:=FALSE;
+		FillingPhase.Cmd.PauseMan:=FALSE;
+		FillingPhase.Cmd.StopMan:=FALSE;
+		FillingPhase.Cmd.ResumeMan:=FALSE;
+END_IF
+{endregion}
+
+{region "AutCtrl"}
+    // if request to run in automatic mode and phase can be run in automatic mode switch phase to running
+   IF FillingPhase.State.AutCtrl THEN
+		IF FillingPhase.Cmd.StartAut AND NOT FillingPhase.State.Done THEN
+			FillingPhase.State.Running:=TRUE;
+			FillingPhase.State.Idle:=FALSE;
+			FillingPhase.State.Paused:=FALSE;	 
+		ELSIF FillingPhase.Cmd.StopAut THEN
+			FillingPhase.State.Running:=FALSE;
+			FillingPhase.State.Idle:=TRUE;
+			FillingPhase.State.Paused:=FALSE;	 
+		END_IF
+	FillingPhase.Cmd.StartAut:=FALSE;
+	FillingPhase.Cmd.StopAut:=FALSE;		 
+		IF FillingPhase.WaterLevel >= FillingPhase.ParamFillLevel THEN
+			FillingPhase.State.Running:=FALSE;
+			FillingPhase.State.Idle:=FALSE;
+			FillingPhase.State.Paused:=FALSE;	 
+			FillingPhase.State.Done:=TRUE;
+		END_IF
+		IF 	FillingPhase.cmd.ResetDone THEN
+				 FillingPhase.State.Done:=FALSE;
+				 FillingPhase.State.Idle:=TRUE;
+				 FillingPhase.cmd.ResetDone:=FALSE;
+		END_IF
+			 
+	END_IF
+{endregion}
+
+
+{region "States"} 
+    //Command valve in cases of states
+IF FillingPhase.State.ManCtrl THEN	  
+		IF FillingPhase.State.Running THEN
+			FillingValve.Cmd.OpenMan:=TRUE;
+		END_IF
+		IF (FillingPhase.State.Paused OR FillingPhase.State.Idle) AND FillingValve.State.Open THEN
+			FillingValve.Cmd.CloseMan:=TRUE;
+		END_IF
+ELSIF FillingPhase.State.AutCtrl THEN
+		IF FillingPhase.State.Running THEN
+			FillingValve.Cmd.Req2OpenAut:=TRUE;
+			FillingValve.Cmd.Req2CloseAut:=FALSE;
+		END_IF
+		IF (FillingPhase.State.Done OR FillingPhase.State.Idle) AND FillingValve.State.Open THEN
+			FillingValve.Cmd.Req2CloseAut:=TRUE;
+			FillingValve.Cmd.Req2OpenAut:=FALSE;
+		END_IF
+END_IF	  
+{endregion}
+
+
+// delault state of phase - if not any state sets state to idle
+IF NOT FillingPhase.State.Idle AND NOT FillingPhase.State.Paused AND NOT FillingPhase.State.Running THEN
+    FillingPhase.State.Idle := 1;
+END_IF;
+
+// write binary states into int value for visualization
+IF FillingPhase.State.Idle THEN
+    FillingPhase.State.Stateint := Global.PhIdle;
+ELSIF FillingPhase.State.Running THEN
+    FillingPhase.State.Stateint := Global.PhRunning;
+ELSE
+    FillingPhase.State.Stateint := Global.PhPause;
+END_IF;
+
+// Ponechte pro moznost retezeni volani bloku v LAD
+doEnabled := diEnabled;]]></ST>
+    </Implementation>
+    <LineIds Name="Filling">
+      <LineId Id="152" Count="1" />
+      <LineId Id="334" Count="2" />
+      <LineId Id="464" Count="0" />
+      <LineId Id="337" Count="2" />
+      <LineId Id="465" Count="0" />
+      <LineId Id="340" Count="0" />
+      <LineId Id="342" Count="1" />
+      <LineId Id="481" Count="2" />
+      <LineId Id="480" Count="0" />
+      <LineId Id="485" Count="0" />
+      <LineId Id="166" Count="0" />
+      <LineId Id="449" Count="1" />
+      <LineId Id="167" Count="9" />
+      <LineId Id="381" Count="1" />
+      <LineId Id="390" Count="3" />
+      <LineId Id="401" Count="2" />
+      <LineId Id="394" Count="0" />
+      <LineId Id="407" Count="2" />
+      <LineId Id="397" Count="0" />
+      <LineId Id="410" Count="2" />
+      <LineId Id="385" Count="4" />
+      <LineId Id="383" Count="0" />
+      <LineId Id="207" Count="3" />
+      <LineId Id="224" Count="0" />
+      <LineId Id="354" Count="0" />
+      <LineId Id="345" Count="0" />
+      <LineId Id="347" Count="1" />
+      <LineId Id="355" Count="0" />
+      <LineId Id="358" Count="2" />
+      <LineId Id="356" Count="0" />
+      <LineId Id="548" Count="0" />
+      <LineId Id="563" Count="0" />
+      <LineId Id="539" Count="7" />
+      <LineId Id="575" Count="0" />
+      <LineId Id="547" Count="0" />
+      <LineId Id="538" Count="0" />
+      <LineId Id="549" Count="0" />
+      <LineId Id="346" Count="0" />
+      <LineId Id="225" Count="0" />
+      <LineId Id="432" Count="0" />
+      <LineId Id="243" Count="2" />
+      <LineId Id="502" Count="0" />
+      <LineId Id="499" Count="2" />
+      <LineId Id="509" Count="0" />
+      <LineId Id="511" Count="0" />
+      <LineId Id="508" Count="0" />
+      <LineId Id="566" Count="0" />
+      <LineId Id="568" Count="1" />
+      <LineId Id="574" Count="0" />
+      <LineId Id="570" Count="3" />
+      <LineId Id="567" Count="0" />
+      <LineId Id="506" Count="0" />
+      <LineId Id="253" Count="3" />
+      <LineId Id="294" Count="10" />
+      <LineId Id="268" Count="0" />
+      <LineId Id="311" Count="0" />
+      <LineId Id="269" Count="0" />
+      <LineId Id="9" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

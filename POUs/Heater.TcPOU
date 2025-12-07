@@ -1,0 +1,158 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="Heater" Id="{fe81cd62-8fb3-4eb5-8579-8abf8e5327d3}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK Heater
+VAR_INPUT
+	iWaterTemp : REAL;
+END_VAR
+VAR_OUTPUT
+	oHeaterEnable : BOOL;
+	oHeaterPower : REAL;
+END_VAR
+VAR_IN_OUT
+	ioHeatStruct : THeater;
+END_VAR
+VAR
+	pidParameters : ST_CTRL_PID_PARAMS;
+	reset: Bool;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[//pidParameters.fKp := 30; //P 6.695
+//pidParameters.tTn := T#10S; //I 77.51
+//pidParameters.tTv := T#0S; //D 1.294
+//pidParameters.tCtrlCycleTime := T#100MS;
+//pidParameters.tTaskCycleTime := T#100MS;
+//pidParameters.fOutMaxLimit := 100;
+//pidParameters.fOutMinLimit := 0;
+//pidParameters.bDInTheFeedbackPath := TRUE;
+//pidParameters.bPInTheFeedbackPath :=TRUE;
+//pidParameters.bARWOnIPartOnly := TRUE;
+//pidParameters.tTd := T#100MS;
+pidParameters.fKp := 30; //P
+pidParameters.tTn := T#10S; //I
+pidParameters.tTv := T#0S; //D
+pidParameters.tCtrlCycleTime := T#100MS;
+pidParameters.tTaskCycleTime := T#100MS;
+pidParameters.fOutMaxLimit := 100;
+pidParameters.fOutMinLimit := 0;
+pidParameters.bDInTheFeedbackPath := FALSE;
+pidParameters.bPInTheFeedbackPath := FALSE;
+pidParameters.bARWOnIPartOnly := FALSE;
+pidParameters.tTd := T#100MS; 
+
+ioHeatStruct.PID(
+	fSetpointValue := ioHeatStruct.ParamHeatingSetPointAutomat, 
+	fActualValue := iWaterTemp, 
+	fManSyncValue := ioHeatStruct.ParamHeatingPowerManual,
+	bSync := ioHeatStruct.State.ManCtrl OR reset,
+	eMode := E_CTRL_MODE.eCTRL_MODE_ACTIVE, // automatic mode of PID component
+	stParams := pidParameters);
+
+	
+IF ioHeatStruct.State.EnableOut THEN
+	ioHeatStruct.State.HeatingOut:= ioHeatStruct.PID.fOut;
+	reset:=TRUE;
+ELSE
+	ioHeatStruct.State.HeatingOut :=0;
+	reset:=FALSE;
+END_IF
+	 
+{region "Manual/Automat"}
+// switching state of engine - automatic or manual control (default state is manual)
+IF ioHeatStruct.Cmd.ManCtrl THEN
+			ioHeatStruct.State.ManCtrl:=TRUE;
+			ioHeatStruct.State.AutCtrl:=FALSE;
+	ELSIF ioHeatStruct.Cmd.AutCtrl THEN	
+		 	ioHeatStruct.State.ManCtrl:=FALSE;
+			ioHeatStruct.State.AutCtrl:=TRUE;
+	ELSIF NOT ioHeatStruct.State.ManCtrl AND NOT ioHeatStruct.State.AutCtrl THEN
+			ioHeatStruct.State.ManCtrl:=TRUE;
+			ioHeatStruct.State.AutCtrl:=FALSE;
+	END_IF
+ioHeatStruct.Cmd.ManCtrl:=FALSE;
+ioHeatStruct.Cmd.AutCtrl:=FALSE;
+{endregion}
+	 
+ 
+{region "ManCtrl"}
+// processing manual actions - if command is processed, it is set to FALSE even if can't be processed
+// Engine commands are turn off (stop) and turn on (start)
+	IF ioHeatStruct.State.ManCtrl THEN
+			IF ioHeatStruct.Cmd.TurnOffMan THEN
+					ioHeatStruct.State.EnableOut:=FALSE;
+			ELSIF ioHeatStruct.Cmd.TurnOnMan THEN
+					ioHeatStruct.State.EnableOut:=TRUE;	
+			END_IF
+	END_IF
+ioHeatStruct.Cmd.TurnOnMan:=FALSE;
+ioHeatStruct.Cmd.TurnOffMan:=FALSE;
+{endregion}
+ 
+{region "AutCtrl"}
+//if request to run in automatic mode set outputs to right states if MAR
+//AutoRequest shouldn't be reseted to false state
+IF ioHeatStruct.State.AutCtrl THEN
+		IF ioHeatStruct.Cmd.Req2RunAutCtrl THEN
+				ioHeatStruct.State.EnableOut:=TRUE;
+		ELSE
+				ioHeatStruct.State.EnableOut:=FALSE;	
+		END_IF
+END_IF
+{endregion}
+ 
+{region "Error states"}
+// if water temperature is too high, stop heating and generate error
+IF 	iWaterTemp >= 90 THEN
+		ioHeatStruct.State.GenErr := TRUE;
+		ioHeatStruct.state.EnableOut := FALSE;		  
+	ELSE
+		ioHeatStruct.State.GenErr := FALSE;	 
+END_IF
+{endregion}
+	 
+ 
+oHeaterPower := ioHeatStruct.State.HeatingOut;
+oHeaterEnable := ioHeatStruct.State.EnableOut;]]></ST>
+    </Implementation>
+    <LineIds Name="Heater">
+      <LineId Id="646" Count="10" />
+      <LineId Id="704" Count="18" />
+      <LineId Id="725" Count="0" />
+      <LineId Id="688" Count="0" />
+      <LineId Id="667" Count="1" />
+      <LineId Id="730" Count="0" />
+      <LineId Id="669" Count="1" />
+      <LineId Id="746" Count="0" />
+      <LineId Id="622" Count="0" />
+      <LineId Id="54" Count="0" />
+      <LineId Id="9" Count="0" />
+      <LineId Id="321" Count="0" />
+      <LineId Id="542" Count="10" />
+      <LineId Id="109" Count="0" />
+      <LineId Id="71" Count="0" />
+      <LineId Id="126" Count="0" />
+      <LineId Id="159" Count="1" />
+      <LineId Id="337" Count="1" />
+      <LineId Id="496" Count="5" />
+      <LineId Id="180" Count="0" />
+      <LineId Id="572" Count="0" />
+      <LineId Id="502" Count="0" />
+      <LineId Id="161" Count="0" />
+      <LineId Id="190" Count="1" />
+      <LineId Id="349" Count="1" />
+      <LineId Id="503" Count="5" />
+      <LineId Id="201" Count="0" />
+      <LineId Id="192" Count="0" />
+      <LineId Id="202" Count="1" />
+      <LineId Id="354" Count="0" />
+      <LineId Id="553" Count="4" />
+      <LineId Id="436" Count="0" />
+      <LineId Id="204" Count="0" />
+      <LineId Id="434" Count="0" />
+      <LineId Id="256" Count="0" />
+      <LineId Id="358" Count="0" />
+      <LineId Id="260" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

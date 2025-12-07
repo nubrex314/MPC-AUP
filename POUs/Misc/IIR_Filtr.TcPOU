@@ -1,0 +1,54 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="IIR_Filtr" Id="{e596f7ff-e8aa-43a4-9c29-5e89aec733a6}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK IIR_Filtr
+VAR_INPUT
+		wAnalogInput  : WORD;         // Vstupní hodnota z analogu (0 až 65535)
+END_VAR
+VAR_OUTPUT
+	wFilteredOutput : WORD;       // Výsledná hodnota (konverze zpět na WORD)
+END_VAR
+VAR
+	fInput_REAL:LREAL;
+    fFilteredValue_REAL : LREAL := 0.0; // Ukládání vyhlazené hodnoty (musí být REAL)
+	fDifference: LREAL;
+	fMaxJumpAllowed: INT:=27340;
+	fDelta: LREAL;
+	fCurrentFactor: LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[
+// Převod aktuálního WORD vstupu na REAL
+fInput_REAL := DWORD_TO_LREAL(wAnalogInput);
+// Vypočítáme absolutní rozdíl mezi novým vstupem a poslední filtrovanou hodnotou
+IF fInput_REAL = 27648 THEN
+	 fInput_REAL := 0;
+END_IF
+
+fDelta := ABS(fInput_REAL - fFilteredValue_REAL);
+
+// Pokud je změna velká (např. > 500), použijeme rychlý faktor (0.5).
+// Pokud je změna malá (šum), použijeme pomalý faktor (0.05).
+IF fDelta > 200.0 THEN
+    fCurrentFactor := 0.5; // Rychlá reakce
+ELSE
+    fCurrentFactor := 0.04; // Silné vyhlazování pro klidový stav
+END_IF;
+
+fFilteredValue_REAL := fFilteredValue_REAL + fCurrentFactor * (fInput_REAL - fFilteredValue_REAL);
+wFilteredOutput := LREAL_TO_WORD(fFilteredValue_REAL);]]></ST>
+    </Implementation>
+    <LineIds Name="IIR_Filtr">
+      <LineId Id="62" Count="0" />
+      <LineId Id="31" Count="1" />
+      <LineId Id="42" Count="0" />
+      <LineId Id="94" Count="1" />
+      <LineId Id="40" Count="0" />
+      <LineId Id="111" Count="8" />
+      <LineId Id="110" Count="0" />
+      <LineId Id="35" Count="1" />
+      <LineId Id="9" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>

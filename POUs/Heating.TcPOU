@@ -1,0 +1,197 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4024.15">
+  <POU Name="Heating" Id="{67bfd793-3f9c-4f6b-ac3b-8ac7d5e1f5d7}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK Heating
+VAR_INPUT
+	diEnabled : BOOL;
+	iSecImp : BOOL;
+END_VAR
+VAR_OUTPUT
+	doEnabled : BOOL;
+END_VAR
+VAR_IN_OUT
+	HeatingPhase : TPhaseHeating;
+	Heater : THeater;
+END_VAR
+VAR
+	pidParameters : ST_CTRL_PID_PARAMS;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[{region "Aut/Man"}
+    // switching state of engine - automatic or manual control (default state is manual)
+ IF HeatingPhase.Cmd.ManCtrl THEN
+			HeatingPhase.State.ManCtrl:=TRUE;
+			HeatingPhase.State.AutCtrl:=FALSE;
+			Heater.Cmd.ManCtrl:=TRUE;
+	ELSIF HeatingPhase.Cmd.AutCtrl THEN	
+		 	HeatingPhase.State.ManCtrl:=FALSE;
+			HeatingPhase.State.AutCtrl:=TRUE;
+			Heater.Cmd.AutCtrl:=TRUE;
+	ELSIF NOT HeatingPhase.State.ManCtrl AND NOT HeatingPhase.State.AutCtrl THEN
+			HeatingPhase.State.ManCtrl:=TRUE;
+			HeatingPhase.State.AutCtrl:=FALSE;
+			HeatingPhase.State.Idle:=TRUE;
+			HeatingPhase.State.Paused:=FALSE;	 
+			HeatingPhase.State.Running:=FALSE;
+			HeatingPhase.State.Done:=FALSE;	
+			Heater.Cmd.ManCtrl:=TRUE;
+	END_IF
+HeatingPhase.Cmd.ManCtrl:=FALSE;
+HeatingPhase.Cmd.AutCtrl:=FALSE;
+{endregion}
+
+{region "ManCtrl"}
+    // processing manual actions - if command is processed, it is sets to FALSE even if can't be processed
+        // real states of phase are writed into states in phase structure
+ IF HeatingPhase.State.ManCtrl THEN
+		 IF HeatingPhase.Cmd.StopMan THEN
+			HeatingPhase.State.Idle:=TRUE;
+			HeatingPhase.State.Paused:=FALSE;	 
+			HeatingPhase.State.Running:=FALSE;
+		ELSIF HeatingPhase.Cmd.PauseMan AND HeatingPhase.State.Running THEN
+			HeatingPhase.State.Idle:=FALSE;
+			HeatingPhase.State.Paused:=TRUE;	 
+			HeatingPhase.State.Running:=FALSE;
+		ELSIF HeatingPhase.Cmd.StartMan AND NOT HeatingPhase.Cmd.PauseMan THEN
+			HeatingPhase.State.Idle:=FALSE;
+			HeatingPhase.State.Paused:=FALSE;	 
+			HeatingPhase.State.Running:=TRUE;
+			HeatingPhase.fTime:=0;	  
+		ELSIF HeatingPhase.Cmd.ResumeMan AND HeatingPhase.State.Paused THEN
+			HeatingPhase.State.Idle:=FALSE;
+			HeatingPhase.State.Paused:=FALSE;	 
+			HeatingPhase.State.Running:=TRUE;						   		  
+		END_IF
+		HeatingPhase.Cmd.StartMan:=FALSE;
+		HeatingPhase.Cmd.PauseMan:=FALSE;
+		HeatingPhase.Cmd.StopMan:=FALSE;
+		HeatingPhase.Cmd.ResumeMan:=FALSE;
+END_IF      
+   
+{endregion}
+
+{region "AutCtrl"}
+    // if request to run in automatic mode -> set auto request to heat to 1, if not request to heat 0
+    // commands should be sets to false after their processing
+  IF HeatingPhase.State.AutCtrl THEN
+		IF HeatingPhase.Cmd.StartAut AND NOT HeatingPhase.State.Done THEN
+			HeatingPhase.State.Running:=TRUE;
+			HeatingPhase.State.Idle:=FALSE;
+			HeatingPhase.State.Paused:=FALSE;	 
+			HeatingPhase.Cmd.StartAut:=FALSE;
+		END_IF
+		IF HeatingPhase.Cmd.StopAut THEN
+			HeatingPhase.State.Running:=FALSE;
+			HeatingPhase.State.Idle:=TRUE;
+			HeatingPhase.State.Paused:=FALSE;	 
+			HeatingPhase.Cmd.StopAut:=FALSE;
+		END_IF
+			 
+	HeatingPhase.ParamReqTemp := heater.ParamHeatingSetPointAutomat;	 
+
+	IF	HeatingPhase.fTime >= HeatingPhase.heatingtime THEN 
+		HeatingPhase.State.Done := TRUE;
+		HeatingPhase.Cmd.StopAut:=TRUE;	 
+	END_IF
+  	IF HeatingPhase.Cmd.ResetDone THEN
+		   HeatingPhase.State.Done := FALSE;
+			HeatingPhase.fTime:=0;
+			HeatingPhase.Cmd.ResetDone:=FALSE;
+	END_IF
+END_IF   
+{endregion}
+Heater.RisingEdgeTrigger(CLK := iSecImp);
+	IF  Heater.RisingEdgeTrigger.Q AND HeatingPhase.State.Running THEN //iRunning
+		IF	HeatingPhase.WaterTemp >= (HeatingPhase.ParamReqTemp -1) AND HeatingPhase.WaterTemp <= (HeatingPhase.ParamReqTemp +1) THEN
+				HeatingPhase.fTime := HeatingPhase.fTime + 1;
+		ELSE	
+				HeatingPhase.fTime := 0;	 
+		END_IF 
+	END_IF
+
+{region "States"}
+    //Command valve in cases of states
+    // Running - start heating  
+    // Idle - stop heating
+    // Pause - stop heating (alternative is hold actual temp)
+  IF HeatingPhase.State.ManCtrl THEN
+		   IF HeatingPhase.State.Running THEN
+					Heater.Cmd.TurnOnMan:=TRUE;
+			END_IF
+			IF HeatingPhase.State.Idle OR HeatingPhase.State.Paused THEN
+					 Heater.Cmd.TurnOffMan:=TRUE;
+			END_IF
+	END_IF
+IF HeatingPhase.State.AutCtrl THEN
+		 IF HeatingPhase.State.Running THEN
+			Heater.Cmd.Req2RunAutCtrl:=1;
+			Heater.ThresholdTimer.IN:=TRUE;	  				  
+		END_IF
+		 IF HeatingPhase.State.Idle OR HeatingPhase.State.Done THEN
+			Heater.Cmd.Req2RunAutCtrl:=0;	
+			Heater.ThresholdTimer.IN:=False;	  
+		END_IF
+END_IF
+
+{endregion}
+
+// delault state of phase - if not any state sets state to idle
+IF NOT HeatingPhase.State.Idle AND NOT HeatingPhase.State.Paused AND NOT HeatingPhase.State.Running THEN
+    HeatingPhase.State.Idle := 1;
+END_IF;
+
+doEnabled := diEnabled;]]></ST>
+    </Implementation>
+    <LineIds Name="Heating">
+      <LineId Id="72" Count="1" />
+      <LineId Id="309" Count="17" />
+      <LineId Id="86" Count="5" />
+      <LineId Id="327" Count="4" />
+      <LineId Id="333" Count="3" />
+      <LineId Id="338" Count="3" />
+      <LineId Id="535" Count="0" />
+      <LineId Id="343" Count="3" />
+      <LineId Id="348" Count="4" />
+      <LineId Id="92" Count="0" />
+      <LineId Id="122" Count="5" />
+      <LineId Id="353" Count="4" />
+      <LineId Id="359" Count="0" />
+      <LineId Id="537" Count="0" />
+      <LineId Id="360" Count="3" />
+      <LineId Id="365" Count="1" />
+      <LineId Id="456" Count="0" />
+      <LineId Id="418" Count="0" />
+      <LineId Id="427" Count="0" />
+      <LineId Id="429" Count="1" />
+      <LineId Id="553" Count="0" />
+      <LineId Id="431" Count="0" />
+      <LineId Id="435" Count="1" />
+      <LineId Id="534" Count="0" />
+      <LineId Id="536" Count="0" />
+      <LineId Id="417" Count="0" />
+      <LineId Id="141" Count="1" />
+      <LineId Id="511" Count="6" />
+      <LineId Id="510" Count="0" />
+      <LineId Id="172" Count="5" />
+      <LineId Id="183" Count="0" />
+      <LineId Id="437" Count="0" />
+      <LineId Id="439" Count="4" />
+      <LineId Id="438" Count="0" />
+      <LineId Id="445" Count="1" />
+      <LineId Id="448" Count="0" />
+      <LineId Id="493" Count="0" />
+      <LineId Id="449" Count="0" />
+      <LineId Id="453" Count="1" />
+      <LineId Id="494" Count="0" />
+      <LineId Id="455" Count="0" />
+      <LineId Id="447" Count="0" />
+      <LineId Id="444" Count="0" />
+      <LineId Id="184" Count="2" />
+      <LineId Id="281" Count="1" />
+      <LineId Id="189" Count="0" />
+      <LineId Id="204" Count="0" />
+      <LineId Id="9" Count="0" />
+    </LineIds>
+  </POU>
+</TcPlcObject>
